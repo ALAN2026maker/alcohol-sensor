@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MQ-3 酒精濃度感測網站</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    background: linear-gradient(135deg, #0f2027, #203a43, #2c5364);
+    color: #fff; min-height: 100vh; padding: 24px; }
+  .wrap { max-width: 960px; margin: 0 auto; }
+  h1 { text-align: center; font-size: 2rem; margin-bottom: 6px; }
+  .sub { text-align: center; color: #bcd; margin-bottom: 22px; }
+  .card { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18);
+    border-radius: 16px; padding: 20px; margin-bottom: 18px; backdrop-filter: blur(6px); }
+  .btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  button { font-size: 1rem; padding: 12px 24px; border: none; border-radius: 999px;
+    cursor: pointer; font-weight: bold; transition: .2s; }
+  button:hover { transform: translateY(-2px); }
+  button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+  #connectBtn { background: #00c853; color: #fff; }
+  #disconnectBtn { background: #d32f2f; color: #fff; }
+  #demoBtn { background: #ffb300; color: #333; }
+  #csvBtn { background: #29b6f6; color: #fff; }
+  #status { text-align: center; margin-top: 14px; color: #ffe082; min-height: 1.4em; }
+  .big-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; text-align: center; }
+  .big-label { color: #bcd; margin-bottom: 6px; }
+  .big-value { font-size: 3.4rem; font-weight: bold; line-height: 1.1; }
+  .big-unit { font-size: 1.4rem; color: #bcd; }
+  #levelText { font-size: 1.6rem; font-weight: bold; text-align: center; margin-top: 14px; }
+  .leds { display: flex; justify-content: center; gap: 48px; margin-top: 14px; }
+  .led-wrap { text-align: center; color: #bcd; }
+  .led { width: 60px; height: 60px; border-radius: 50%; margin: 0 auto 8px;
+    background: #37474f; border: 3px solid rgba(255,255,255,.3); transition: .15s; }
+  #yellowLed.on { background: #ffeb3b; box-shadow: 0 0 34px 10px rgba(255,235,59,.75); }
+  #redLed.on { background: #f44336; box-shadow: 0 0 34px 10px rgba(244,67,54,.8); }
+  .bar-bg { height: 26px; background: rgba(0,0,0,.4); border-radius: 999px; overflow: hidden; margin-top: 18px; }
+  #bar { height: 100%; width: 0%; border-radius: 999px; transition: width .3s;
+    background: linear-gradient(90deg, #00e676, #ffeb3b, #f44336); }
+  .bar-labels { display: flex; justify-content: space-between; color: #bcd; font-size: .85rem; margin-top: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; }
+  .stat { text-align: center; background: rgba(0,0,0,.25); border-radius: 12px; padding: 16px 8px; }
+  .stat .label { color: #bcd; font-size: .9rem; margin-bottom: 6px; }
+  .stat .value { font-size: 1.8rem; font-weight: bold; }
+  canvas { width: 100%; height: 220px; display: block; }
+  .note { color: #bcd; font-size: .92rem; line-height: 1.75; }
+  .note b { color: #ffe082; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🍺 MQ-3 酒精濃度感測網站</h1>
+  <p class="sub">Arduino Uno + MQ-3 酒精感測模組 + 紅／黃 LED</p>
+
+  <div class="card">
+    <div class="btns">
+      <button id="connectBtn">🔌 連接 Arduino</button>
+      <button id="disconnectBtn" disabled>中斷連接</button>
+      <button id="demoBtn">▶ 示範模式（不用 Arduino）</button>
+      <button id="csvBtn">⬇ 下載數據 CSV</button>
+    </div>
+    <div id="status">尚未連接。請把 Arduino 接上電腦，用 Chrome 或 Edge 開啟本頁，再按「連接 Arduino」。</div>
+  </div>
+
+  <div class="card">
+    <div class="big-grid">
+      <div>
+        <div class="big-label">感測器輸出電壓（AO）</div>
+        <div class="big-value"><span id="voltVal">—</span><span class="big-unit"> V</span></div>
+        <div class="big-label" id="voltDetail">基準電壓 — V</div>
+      </div>
+      <div>
+        <div class="big-label">相對酒精濃度</div>
+        <div class="big-value"><span id="concVal">—</span><span class="big-unit"> %</span></div>
+        <div class="big-label">以乾淨空氣為基準的相對值</div>
+      </div>
+    </div>
+    <div id="levelText">—</div>
+    <div class="leds">
+      <div class="led-wrap"><div class="led" id="yellowLed"></div>黃燈<br>中濃度</div>
+      <div class="led-wrap"><div class="led" id="redLed"></div>紅燈<br>高濃度</div>
+    </div>
+    <div class="bar-bg"><div id="bar"></div></div>
+    <div class="bar-labels"><span>0% 乾淨空氣</span><span>中濃度</span><span>高濃度 100%</span></div>
+  </div>
+
+  <div class="card">
+    <div class="grid">
+      <div class="stat"><div class="label">Raw 讀值（0–1023）</div><div class="value" id="rawVal">—</div></div>
+      <div class="stat"><div class="label">Baseline 基準值</div><div class="value" id="baseVal">—</div></div>
+      <div class="stat"><div class="label">Delta 高出基準</div><div class="value" id="deltaVal">—</div></div>
+      <div class="stat"><div class="label">電壓變化 ΔV</div><div class="value" id="dvoltVal">—</div></div>
+      <div class="stat"><div class="label">倍率 Ratio</div><div class="value" id="ratioVal">—</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-bottom:10px;">即時電壓曲線（V）</h3>
+    <canvas id="chart" width="900" height="220"></canvas>
+  </div>
+
+  <div class="card note">
+    <b>使用方法：</b>① Arduino 程式先上傳到 Uno（MQ-3 的 AO 接 A0、黃燈接 8、紅燈接 ~9）。
+    ② 關閉 Arduino IDE 的序列埠監控視窗。③ 用電腦版 Chrome／Edge 開啟本頁，按「連接 Arduino」並選擇連接埠。
+    ④ 等待 30 秒預熱與基準校正完成後，把酒精棉片放在感測器前 5–10 公分測試。<br>
+    <b>計算方式：</b>電壓 = Raw ÷ 1023 × 5.00 V；相對濃度 = Delta ÷ 400 × 100%（上限 100%）。
+    MQ-3 未經標準氣體校正，濃度為相對值，僅供教學展示。
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const statusEl = $('status');
+let port = null, reader = null, keepReading = false, demoTimer = null;
+let history = [], chartData = [];
+
+function setStatus(msg) { statusEl.textContent = msg; }
+const toVolt = raw => raw / 1023 * 5;
+
+function updateUI(raw, baseline, delta, ratio, level) {
+  const volt = toVolt(raw), baseVolt = toVolt(baseline);
+  const conc = Math.max(0, Math.min(100, delta / 400 * 100));
+  $('voltVal').textContent = volt.toFixed(2);
+  $('voltDetail').textContent = '基準電壓 ' + baseVolt.toFixed(2) + ' V';
+  $('concVal').textContent = conc.toFixed(0);
+  $('rawVal').textContent = raw;
+  $('baseVal').textContent = baseline;
+  $('deltaVal').textContent = delta;
+  $('dvoltVal').textContent = (volt - baseVolt >= 0 ? '+' : '') + (volt - baseVolt).toFixed(2) + ' V';
+  $('ratioVal').textContent = Number(ratio).toFixed(2) + '×';
+
+  const isHigh = level.includes('HIGH'), isMed = level.includes('MEDIUM');
+  $('levelText').textContent = isHigh ? '🔴 高濃度 HIGH' : isMed ? '🟡 中濃度 MEDIUM' : '🟢 低濃度 / 乾淨空氣';
+  $('levelText').style.color = isHigh ? '#ff5252' : isMed ? '#ffeb3b' : '#69f0ae';
+  $('yellowLed').classList.toggle('on', isMed || isHigh);
+  $('redLed').classList.toggle('on', isHigh);
+  $('bar').style.width = conc + '%';
+
+  history.push({ time: new Date().toISOString(), raw, baseline, delta, ratio,
+    voltage: volt.toFixed(3), concentration: conc.toFixed(1), level });
+  chartData.push(volt);
+  if (chartData.length > 80) chartData.shift();
+  drawChart(baseVolt);
+}
+
+function drawChart(baseVolt) {
+  const c = $('chart'), ctx = c.getContext('2d'), W = c.width, H = c.height, max = 5;
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(255,255,255,.15)'; ctx.lineWidth = 1;
+  ctx.fillStyle = '#bcd'; ctx.font = '14px sans-serif';
+  for (let v = 1; v < 5; v++) {
+    const y = H - v / max * H;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    ctx.fillText(v + 'V', 6, y - 4);
+  }
+  if (baseVolt) {
+    const y = H - baseVolt / max * H;
+    ctx.strokeStyle = '#29b6f6'; ctx.setLineDash([6, 6]);
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (chartData.length > 1) {
+    ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = 3; ctx.beginPath();
+    chartData.forEach((v, i) => {
+      const x = i / 79 * W, y = H - v / max * H;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+}
+
+function handleLine(line) {
+  line = line.trim();
+  if (!line) return;
+  let m;
+  if (m = line.match(/Warm-up seconds left:\s*(\d+)/)) {
+    setStatus('⏳ MQ-3 預熱中，剩餘 ' + m[1] + ' 秒，請保持在乾淨空氣中…');
+  } else if (line.includes('Calibrating baseline')) {
+    setStatus('🎯 正在乾淨空氣中校正基準值，請勿靠近酒精…');
+  } else if (m = line.match(/Baseline\s*=\s*(\d+)/)) {
+    setStatus('✅ 基準值 Baseline = ' + m[1] + '（' + toVolt(+m[1]).toFixed(2) + ' V），即將開始測量。');
+  } else if (line.includes('Ready')) {
+    setStatus('✅ 準備完成！把酒精棉片放在感測器前 5–10 公分測試。');
+  } else if (m = line.match(/Raw:\s*(\d+)\s+Baseline:\s*(\d+)\s+Delta:\s*(-?\d+)\s+Ratio:\s*([\d.]+)\s+Level:\s*(.+)/)) {
+    updateUI(+m[1], +m[2], +m[3], +m[4], m[5]);
+  }
+}
+
+async function connect() {
+  if (!('serial' in navigator)) {
+    setStatus('❌ 這個瀏覽器不支援 Web Serial，請改用電腦版 Chrome 或 Edge。');
+    return;
+  }
+  stopDemo();
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 9600 });
+    keepReading = true;
+    $('connectBtn').disabled = true;
+    $('disconnectBtn').disabled = false;
+    setStatus('🔌 已連接 Arduino，等待預熱與數據…');
+    const decoder = new TextDecoderStream();
+    port.readable.pipeTo(decoder.writable).catch(() => {});
+    reader = decoder.readable.getReader();
+    let buffer = '';
+    while (keepReading) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      lines.forEach(handleLine);
+    }
+  } catch (e) {
+    if (e.name !== 'NotFoundError') {
+      setStatus('❌ 連接失敗：瀏覽器未允許存取序列埠，或連接埠被占用。請確認已關閉 Arduino IDE 序列埠監控視窗，並用 Chrome／Edge 開啟本頁。');
+    }
+  } finally {
+    $('connectBtn').disabled = false;
+    $('disconnectBtn').disabled = true;
+  }
+}
+
+async function disconnect() {
+  keepReading = false;
+  try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch (e) {}
+  try { if (port) await port.close(); } catch (e) {}
+  port = null; reader = null;
+  $('connectBtn').disabled = false;
+  $('disconnectBtn').disabled = true;
+  setStatus('已中斷連接。');
+}
+
+function stopDemo() {
+  if (demoTimer) { clearInterval(demoTimer); demoTimer = null; $('demoBtn').textContent = '▶ 示範模式（不用 Arduino）'; }
+}
+
+function toggleDemo() {
+  if (demoTimer) { stopDemo(); setStatus('示範模式已停止。'); return; }
+  setStatus('▶ 示範模式：模擬電壓與濃度上升下降（非真實數據）。');
+  $('demoBtn').textContent = '⏹ 停止示範';
+  let t = 0;
+  const baseline = 180;
+  demoTimer = setInterval(() => {
+    t += 0.35;
+    const wave = Math.max(0, Math.sin(t)) ** 2;
+    const raw = Math.round(baseline + wave * 420 + Math.random() * 18 - 9);
+    const delta = raw - baseline;
+    const level = delta >= 220 ? 'HIGH' : delta >= 80 ? 'MEDIUM' : 'LOW / clean air';
+    updateUI(raw, baseline, delta, (raw / baseline).toFixed(2), level);
+  }, 400);
+}
+
+function downloadCSV() {
+  if (!history.length) { setStatus('還沒有數據可下載，先連接 Arduino 或開啟示範模式。'); return; }
+  const rows = [['time','raw','baseline','delta','ratio','voltage_V','concentration_percent','level'],
+    ...history.map(h => [h.time,h.raw,h.baseline,h.delta,h.ratio,h.voltage,h.concentration,h.level])];
+  const blob = new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'alcohol_sensor_data.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+$('connectBtn').addEventListener('click', connect);
+$('disconnectBtn').addEventListener('click', disconnect);
+$('demoBtn').addEventListener('click', toggleDemo);
+$('csvBtn').addEventListener('click', downloadCSV);
+drawChart(0);
+</script>
+</body>
+</html>
